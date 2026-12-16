@@ -47,7 +47,8 @@ The regression tests for bugs 1 and 2 (`tests/server.e2e.test.ts`, "regressions 
 
 - `npm run agent` against the real Claude API. The loop is tested with a scripted fake model, but no real API conversation has been run.
 - The `claims-reviewer` subagent natively inside a signed-in Claude Code session with `.mcp.json` approved. Its instructions were run as described above, through the bridge.
-- The Playwright CI job on GitHub. Locally the tests ran against installed Google Chrome (`PW_CHANNEL=chrome`), because the Playwright browser download wasn't reachable from the build machine.
+
+The Playwright job has now run on GitHub. Before that, the e2e tests had only run locally against installed Google Chrome (`PW_CHANNEL=chrome`), because the Playwright browser download wasn't reachable from the build machine. The first CI run after I pushed, on 2026-12-16 ([run 49843170921](https://github.com/TaoSuphakorn/policy-gated-mcp/actions/runs/49843170921)), passed all three jobs: `test (22)`, `test (24)` and `e2e`, with Playwright's own downloaded browser. Claude read the result from the GitHub API.
 
 ## What I checked myself
 
