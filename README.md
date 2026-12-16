@@ -33,7 +33,7 @@ Requires Node.js 22.12 or newer.
 
 ```bash
 npm install
-npm test          # 46 tests: unit, MCP end-to-end, and CLI
+npm test          # 50 tests: unit, MCP end-to-end, CLI, and the example agent loop
 npm run demo      # builds, then runs the whole approval flow over real stdio
 ```
 
@@ -74,6 +74,42 @@ npm run approvals -- approve apr_xxxxxxxx --by alice --note "receipt checked"
 ```
 
 Then tell the agent to continue.
+
+## Agents included
+
+The server itself has no AI in it. Two ready-made agents are included to show how one works with it.
+
+### 1. Claude API agent (`examples/agent/`)
+
+A small terminal chat. Claude picks the tools, and the loop in `loop.ts` runs them against the server and returns the results.
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...
+npm run agent               # model defaults to claude-sonnet-5-5; override with ANTHROPIC_MODEL
+```
+
+```
+you> Which submitted claims are over 5,000 THB? Approve the training one.
+  -> list_claims {"status":"submitted","limit":50}
+  -> get_claim {"id":"CLM-1004"}
+  -> decide_claim {"claimId":"CLM-1004","decision":"approve",...}
+claude> I asked for approval apr_xxxxxxxx ...
+```
+
+Approve it in another terminal, then type `approved`. What the loop does:
+
+- Converts the MCP tool list into Claude tool definitions, so Claude only knows about the tools the role allows.
+- Sends tool errors back marked `is_error`, so the model knows a call failed.
+- Stops after 8 model round-trips per turn, so a confused model can't loop forever.
+
+`tests/agent-loop.test.ts` drives this loop with a scripted fake model against the real server, so CI covers it without an API key.
+
+### 2. Claude Code subagent (`.claude/agents/claims-reviewer.md`)
+
+Open the repo in Claude Code after `npm run build`. `.mcp.json` registers the server, and Claude Code asks you to approve it the first time.
+
+- **`claims-reviewer`** can only use the expense-claims tools: no shell and no file access. Its instructions cover treating claim text as data, stopping at `PENDING_HUMAN_APPROVAL`, and what to do with each error code.
+- **`/review-claims [focus]`** is a slash command that hands the review to the subagent and gives you back a table plus the exact `npm run approvals` commands to run.
 
 ## Configuration
 
@@ -120,6 +156,9 @@ src/
   claims.ts      file-backed data store (swap for the real system of record)
   cli.ts         human side: list / show / approve / reject / audit
   index.ts       stdio entry point with startup safety checks
+examples/agent/  Claude API agent (loop.ts is the testable part)
+.claude/         Claude Code subagent and /review-claims command
+.mcp.json        registers the server for Claude Code in this repo
 config/policy.json
 fixtures/claims.json
 docs/            runbook, security notes, how this was built
