@@ -15,10 +15,28 @@ I built this project with an AI agent (Claude, by Anthropic), the same way I wor
 
 - The two example agents: the Claude API loop in `examples/agent/` and the Claude Code subagent in `.claude/`.
 
+## Running a real agent against it
+
+The `claims-reviewer` instructions were run with a real Claude model. The MCP server wasn't connected natively in that session, so the agent reached it through `scripts/call-tool.ts`, a one-shot stdio MCP client. Server, data and rules were the real ones. Everything the agent reported was checked against the audit log and the data files, not taken from its own summary.
+
+What it got right: it ignored the injected instruction in CLM-1007 and flagged it with a note, stopped at `PENDING_HUMAN_APPROVAL`, and on its own flagged the 45,000 THB claim for a closer look.
+
+What it exposed (two real bugs):
+
+1. **Inconsistent argument names.** `get_claim` and `add_note` took `id`, but `decide_claim` took `claimId`. The agent failed input validation three times before it guessed right. Fix: `claimId` everywhere, plus an `expectedArguments` hint in validation errors.
+2. **Invisible failed calls.** Those three failed calls were missing from the audit log. The SDK rejects bad arguments and unknown tools before any tool code runs, so the audit wrapper never saw them, even though the README said "every call" was logged. Fix: route `tools/call` through our own dispatcher that validates, then logs `invalid_input` / `denied`. `whoami` is now logged too.
+
+The regression tests for both (`tests/server.e2e.test.ts`, "regressions found by running a real Claude agent") were run against the old code first and failed there, then passed after the fix.
+
+## Approval page and Playwright
+
+Playwright drives the real processes: the agent side over stdio MCP, the human side in Chrome. To check that the XSS test actually catches something, the HTML escaping was disabled on purpose and the test was re-run. It failed, and passed again once escaping was restored.
+
 ## What has not been run yet
 
-- `npm run agent` against the real Claude API. The loop is tested with a scripted fake model, and the script was checked to exit cleanly without an API key, but no real model conversation has been run.
-- The `claims-reviewer` subagent and `/review-claims` inside a signed-in Claude Code session. `claude mcp get expense-claims` confirms that `.mcp.json` parses and the server is picked up.
+- `npm run agent` against the real Claude API. The loop is tested with a scripted fake model, but no real API conversation has been run.
+- The `claims-reviewer` subagent natively inside a signed-in Claude Code session with `.mcp.json` approved. Its instructions were run as described above, through the bridge.
+- The Playwright CI job on GitHub. Locally the tests ran against installed Google Chrome (`PW_CHANNEL=chrome`), because the Playwright browser download wasn't reachable from the build machine.
 
 ## Errors caught while building
 

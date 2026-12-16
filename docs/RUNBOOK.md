@@ -19,6 +19,8 @@ Health check: `npm run approvals -- audit verify` should print `OK: N entries, c
 
 ## Approve or reject a request
 
+In a browser: `npm run web`, then open http://127.0.0.1:4317. Or with the CLI:
+
 ```bash
 npm run approvals -- list                      # pending only
 npm run approvals -- show <id>                 # read the exact arguments before deciding
