@@ -3,6 +3,7 @@
  * Human side of the approval loop. The agent can only *request* a write; a person
  * runs this CLI to approve or reject it, and to check the audit log.
  */
+import { reconcile } from "./reconcile.js";
 import { parseArgs } from "node:util";
 import { DecisionRefused, decideApproval } from "./decisions.js";
 import { buildDeps, ensureSeeded, loadFixtureClaims, settingsFromEnv } from "./config.js";
@@ -14,6 +15,7 @@ const USAGE = `Usage:
   approvals reject  <id> --by <name> [--note <text>]
   approvals audit verify                     Check the audit hash chain
   approvals audit tail [n]                   Last n audit entries (default 10)
+  approvals audit reconcile                  Check claims.json against the audit log
   approvals seed [--force]                   Load demo claims (--force overwrites)
 `;
 
@@ -87,6 +89,19 @@ function main(argv: string[]): number {
           out(`#${e.seq} ${e.ts} ${e.actor}/${e.role} ${e.action} -> ${e.outcome}${e.detail ? ` (${e.detail})` : ""}`);
         }
         return 0;
+      }
+      if (arg === "reconcile") {
+        const problems = reconcile(deps.claims.all(), deps.audit.readAll());
+        if (problems.length === 0) return out("OK: claims.json matches the audit log"), 0;
+        for (const p of problems) {
+          out(
+            `MISMATCH ${p.claimId} ${p.problem}` +
+              (p.expected ? ` expected=${p.expected}` : "") +
+              (p.actual ? ` actual=${p.actual}` : "") +
+              (p.auditSeq ? ` (audit #${p.auditSeq})` : ""),
+          );
+        }
+        return 1;
       }
       out(USAGE);
       return 1;

@@ -39,6 +39,7 @@ What the agent got right: it ignored the injected instruction in CLM-1007 and fl
 | 4 | **Audit entries missing the reason for errors.** When a handler returned an error instead of throwing, the audit showed `decide_claim -> error` with no detail. | Claude's own run of the real stdio demo. | Claude extracted the error message into the audit entry and re-ran the demo to confirm. |
 | 5 | **A reproduction that proved nothing.** When reproducing bug 2 on the old commit (`62417c0`), Claude first called `get_claim` with `{"id": ...}`. On that commit `id` was the valid argument, so the call succeeded and nothing was missing from the log. | The call succeeding when it should have failed. | Re-run with `{"claimId": ...}`, which fails validation on the old commit and leaves the audit log empty. |
 | 6 | **A wrong check step in the handoff notes.** They said to repeat the `{"claimId": ...}` call on `main` and expect an `invalid_input` row. On `main`, `claimId` is the valid name, so that call succeeds and logs nothing invalid. | Claude, reading `src/server.ts` before giving me the commands. | On `main`, send the now-wrong `{"id": ...}` (or `{}` on both commits). |
+| 7 | **Direct edits to `claims.json` went undetected.** The hash chain covers `audit.jsonl` only, so resetting or flipping a claim's status in the file left no trace. | My own break-the-approval test: I reset CLM-1005 to `submitted` by hand. Claude pointed out, from my results, that nothing had flagged it. | `approvals audit reconcile` (`src/reconcile.ts`). Details under "What I checked myself". |
 
 The regression tests for bugs 1 and 2 (`tests/server.e2e.test.ts`, "regressions found by running a real Claude agent") were run against the old code first and failed there, then passed after the fix.
 
@@ -75,7 +76,14 @@ On 2026-12-16, on my own machine (Windows 11, Node v24.13.1, cmd.exe). Claude ga
 | Send `apr_fc316bf5` (CLM-1006) with one character added to `reason` | `Arguments differ from what was approved ...`, `code: "args_changed"`. CLM-1006 stayed `submitted`, the approval stayed unused | The argument hash in `ApprovalStore.check` |
 | Send the same approval with the original `reason` | `DONE`, `decidedBy: "agent (approved by kop)"` | None: a rejected attempt didn't burn the valid approval |
 
-What this does not cover: the reset was a direct edit of `claims.json`, and nothing detects that. The hash chain protects `audit.jsonl` only. After the reset, CLM-1005 reads `submitted` but still carries `decidedBy: "agent (approved by Su)"`; only the audit log (#8, `executed`) shows that it was already decided.
+What this did not cover: the reset was a direct edit of `claims.json`, and at that point nothing detected it. The hash chain protects `audit.jsonl` only. After the reset, CLM-1005 reads `submitted` but still carries `decidedBy: "agent (approved by Su)"`; only the audit log (#8, `executed`) shows that it was already decided.
+
+**Closing that gap: `audit reconcile`.** I asked for a check that catches direct edits to `claims.json`.
+
+- Who wrote what: Claude wrote `tests/reconcile.test.ts` (8 tests) and a stub `src/reconcile.ts`, and checked the tests against a throwaway implementation it then deleted. I meant to write the fix myself but didn't get it into the file, so Claude gave me the code for `reconcile()` and the CLI command, and I pasted it in. The fix is Claude's code.
+- What it checks: every executed `decide_claim` in the audit log must still show in `claims.json` (`status_changed`, `missing_claim`), and every claim decided after the log started must have an executed entry (`decided_outside_server`). It trusts the log, so `audit verify` comes first.
+- What I ran: `npx vitest run tests/reconcile.test.ts` passed 8 of 8. On my real data, `npm run approvals -- audit reconcile` printed `MISMATCH CLM-1005 status_changed expected=approved actual=submitted (audit #8)`, the claim I had reset by hand, and nothing for CLM-1006, which went through the server.
+- What it still can't catch: someone who edits both files consistently, or rewrites the whole audit log (see `docs/SECURITY.md`), and claims decided before the log started.
 
 **Mistakes during the check.**
 

@@ -19,6 +19,7 @@ What this server tries to protect against, how, and where it stops.
 | Stored XSS on the approval page (claim text, agent reason) | Everything HTML-escaped; no scripts served; CSP `default-src 'none'` | `web.ts` | Playwright |
 | Cross-site request to the approval page | Bound to 127.0.0.1; POSTs with a foreign `Origin` are refused | `web.ts` | Playwright |
 | Two reviewers deciding the same request | The second decision is refused (`already approved`) | `approvals.ts` | Playwright |
+| Direct edit of `claims.json` (reset or flip a decision, or decide a claim without the server) | `audit reconcile` compares each claim with the executed decisions in the audit log. It trusts the log, so run `audit verify` first, and it can't judge claims decided before the log started | `reconcile.ts` | yes |
 | Prototype tricks in role names | Roles looked up with `Object.hasOwn` | `policy.ts` | yes |
 
 ## Out of scope / known gaps

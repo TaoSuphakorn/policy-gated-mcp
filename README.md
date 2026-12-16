@@ -33,7 +33,7 @@ Requires Node.js 22.12 or newer.
 
 ```bash
 npm install
-npm test          # 57 tests: unit, MCP end-to-end, CLI, and the example agent loop
+npm test          # 65 tests: unit, MCP end-to-end, CLI, and the example agent loop
 npm run demo      # builds, then runs the whole approval flow over real stdio
 npm run web       # approval page at http://127.0.0.1:4317
 
@@ -161,7 +161,7 @@ Anything not listed is denied. `whoami` is always available, so the agent can ch
 | Business rules | an employee can't approve their own claim; a claim decided elsewhere after approval can't be decided again |
 | Prompt injection | an instruction hidden in claim text still only produces an approval request |
 | Failure handling | corrupt data file becomes a clear tool error plus an audit entry; oversized and malformed input rejected |
-| Audit | edited, deleted and garbage lines are all detected |
+| Audit | edited, deleted and garbage lines are all detected; `audit reconcile` flags claims whose status no longer matches an executed decision, or that were decided without one |
 | CLI | runs as a real child process: conflict-of-interest refusal, approval, audit tail and verify |
 | Regressions | consistent `claimId` argument across tools; invalid-argument and not-allowed calls are audited (both found by running a real Claude agent, see [AGENT_LOG](docs/AGENT_LOG.md)) |
 | Browser (Playwright) | approve, reject with note, self-approval, conflict of interest, two reviewers racing, stored XSS, prompt-injection label, cross-site post, tampered audit log |

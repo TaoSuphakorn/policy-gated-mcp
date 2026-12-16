@@ -15,7 +15,7 @@ Startup logs go to stderr (stdout carries the MCP protocol):
 [policy-gated-mcp] Ready. actor=claude-agent role=finance_agent tools=list_claims,get_claim,...
 ```
 
-Health check: `npm run approvals -- audit verify` should print `OK: N entries, chain intact`.
+Health check: `npm run approvals -- audit verify` should print `OK: N entries, chain intact`. Then `npm run approvals -- audit reconcile` should print `OK: claims.json matches the audit log`. A `MISMATCH` line means `claims.json` was changed outside the server: compare the claim with the audit entry it names before changing anything.
 
 ## Approve or reject a request
 
