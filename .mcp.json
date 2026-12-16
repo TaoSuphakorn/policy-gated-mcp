@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "expense-claims": {
+      "command": "node",
+      "args": ["dist/index.js"],
+      "env": {
+        "PGMCP_ROLE": "finance_agent",
+        "PGMCP_ACTOR": "claude-code"
+      }
+    }
+  }
+}
