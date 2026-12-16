@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "roles": {
+    "viewer": {
+      "description": "Read-only. Cannot see bank accounts.",
+      "tools": ["list_claims", "get_claim"],
+      "redact": { "employee.bankAccount": "hide" }
+    },
+    "analyst": {
+      "description": "Reads, searches and summarises. Can add notes. Sees only the last 4 digits of bank accounts.",
+      "tools": ["list_claims", "get_claim", "search_claims", "claims_summary", "add_note"],
+      "redact": { "employee.bankAccount": "last4" }
+    },
+    "finance_agent": {
+      "description": "Everything an analyst can do, plus approve/reject claims with human sign-off.",
+      "tools": ["list_claims", "get_claim", "search_claims", "claims_summary", "add_note", "decide_claim"],
+      "redact": { "employee.bankAccount": "last4" }
+    }
+  },
+  "approvalRequired": ["decide_claim"],
+  "approvalTtlMinutes": 60,
+  "maxResults": 50
+}
