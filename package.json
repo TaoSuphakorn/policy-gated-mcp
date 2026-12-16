@@ -11,7 +11,8 @@
     "dev": "tsx src/index.ts",
     "approvals": "tsx src/cli.ts",
     "seed": "tsx src/cli.ts seed",
-    "demo": "npm run build && tsx scripts/demo.ts"
+    "demo": "npm run build && tsx scripts/demo.ts",
+    "agent": "npm run build && tsx examples/agent/main.ts"
   },
   "keywords": [
     "mcp",
@@ -27,6 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
