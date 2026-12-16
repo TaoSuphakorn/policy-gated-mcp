@@ -1,0 +1,48 @@
+{
+  "name": "policy-gated-mcp",
+  "version": "0.1.0",
+  "description": "An MCP server that lets AI agents work with internal data under role-based tool permissions, field redaction, human approval for writes, and a tamper-evident audit log.",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "approvals": "tsx src/cli.ts",
+    "seed": "tsx src/cli.ts seed",
+    "demo": "npm run build && tsx scripts/demo.ts"
+  },
+  "keywords": [
+    "mcp",
+    "ai-agents",
+    "model-context-protocol",
+    "guardrails",
+    "human-in-the-loop"
+  ],
+  "author": "Suphakorn Khunngeun",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "bin": {
+    "policy-gated-mcp": "dist/index.js",
+    "pgmcp-approvals": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "files": [
+    "dist",
+    "config",
+    "fixtures"
+  ]
+}
