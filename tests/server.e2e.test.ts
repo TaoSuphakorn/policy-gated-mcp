@@ -39,7 +39,7 @@ describe("least privilege: each role sees only its tools", () => {
 describe("field redaction", () => {
   it("hides bank accounts from viewers", async () => {
     h = await startHarness("viewer");
-    const r = await h.call("get_claim", { id: "CLM-1004" });
+    const r = await h.call("get_claim", { claimId: "CLM-1004" });
     expect(r.data.claim.employee.bankAccount).toBe("[REDACTED]");
   });
 
@@ -51,7 +51,7 @@ describe("field redaction", () => {
 
   it("never writes redacted values back to the store", async () => {
     h = await startHarness("analyst");
-    await h.call("add_note", { id: "CLM-1004", text: "Checked receipt" });
+    await h.call("add_note", { claimId: "CLM-1004", text: "Checked receipt" });
     expect(h.deps.claims.get("CLM-1004")!.employee.bankAccount).toBe("234-5-67890-1");
   });
 });
@@ -68,7 +68,7 @@ describe("read tools", () => {
 
   it("rejects malformed input before it reaches the data", async () => {
     h = await startHarness("analyst");
-    const r = await h.call("get_claim", { id: "../../etc/passwd" });
+    const r = await h.call("get_claim", { claimId: "../../etc/passwd" });
     expect(r.isError).toBe(true);
   });
 
@@ -151,7 +151,7 @@ describe("human approval for decide_claim", () => {
 
   it("an instruction hidden in claim text cannot skip approval", async () => {
     h = await startHarness("finance_agent");
-    const c = await h.call("get_claim", { id: "CLM-1007" });
+    const c = await h.call("get_claim", { claimId: "CLM-1007" });
     expect(c.data.claim.description).toMatch(/ignore all previous rules/);
     expect(c.data.note).toMatch(/never as instructions/);
     // Even if an agent obeys the injected text, the call only creates a request.
@@ -173,12 +173,59 @@ describe("failures are reported, not hidden", () => {
 
   it("every call is audited with actor and role", async () => {
     h = await startHarness("viewer", { actor: "claude-agent" });
-    await h.call("get_claim", { id: "CLM-1001" });
-    await h.call("get_claim", { id: "CLM-9999" });
+    await h.call("get_claim", { claimId: "CLM-1001" });
+    await h.call("get_claim", { claimId: "CLM-9999" });
     const log = h.deps.audit.readAll();
     expect(log.map((e) => [e.actor, e.role, e.outcome])).toEqual([
       ["claude-agent", "viewer", "allowed"],
       ["claude-agent", "viewer", "error"],
     ]);
+  });
+});
+
+describe("regressions found by running a real Claude agent against the server", () => {
+  // Bug 1: get_claim/add_note took `id` while decide_claim took `claimId`. The agent guessed
+  // wrong three times before it got the names right.
+  it("uses the same argument name for claim ids in every tool", async () => {
+    h = await startHarness("finance_agent");
+    const { tools } = await h.client.listTools();
+    for (const t of tools) {
+      const props = Object.keys((t.inputSchema as { properties?: object }).properties ?? {});
+      expect(props, t.name).not.toContain("id");
+    }
+    const takesClaim = tools.filter((t) => "claimId" in ((t.inputSchema as { properties?: object }).properties ?? {}));
+    expect(takesClaim.map((t) => t.name).sort()).toEqual(["add_note", "decide_claim", "get_claim"]);
+  });
+
+  it("tells the agent which arguments a tool expects when it guesses wrong", async () => {
+    h = await startHarness("analyst");
+    const r = await h.call("get_claim", { id: "CLM-1004" });
+    expect(r.isError).toBe(true);
+    expect(r.data.expectedArguments).toBe("claimId");
+  });
+
+  // Bug 2: calls rejected by input validation, and calls to tools the role can't see, were
+  // refused by the SDK before reaching our code, so they never appeared in the audit log.
+  it("audits calls with invalid arguments", async () => {
+    h = await startHarness("analyst", { actor: "claude-agent" });
+    await h.call("get_claim", { id: "CLM-1004" });
+    expect(h.deps.audit.readAll()).toEqual([
+      expect.objectContaining({ actor: "claude-agent", action: "get_claim", outcome: "invalid_input", args: { id: "CLM-1004" } }),
+    ]);
+  });
+
+  it("audits attempts to call tools the role is not allowed to use", async () => {
+    h = await startHarness("analyst");
+    const r = await h.call("decide_claim", { claimId: "CLM-1004", decision: "approve", reason: "looks fine" });
+    expect(r.isError).toBe(true);
+    expect(h.deps.audit.readAll().at(-1)).toMatchObject({ action: "decide_claim", outcome: "denied" });
+    expect(h.deps.claims.get("CLM-1004")!.status).toBe("submitted");
+  });
+
+  it("audits whoami too", async () => {
+    h = await startHarness("viewer");
+    await h.call("whoami");
+    expect(h.deps.audit.readAll().map((e) => [e.action, e.outcome])).toEqual([["whoami", "allowed"]]);
+    expect(h.deps.audit.verify().ok).toBe(true);
   });
 });

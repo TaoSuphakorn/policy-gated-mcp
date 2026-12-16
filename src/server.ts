@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { ApprovalError, type ApprovalStore } from "./approvals.js";
 import type { AuditLog } from "./audit.js";
@@ -40,6 +40,9 @@ function errorText(result: CallToolResult): string {
   }
 }
 
+/** One name and one format for claim ids in every tool, so an agent never has to guess. */
+const ClaimId = z.string().regex(/^CLM-\d{4}$/, "Claim ids look like CLM-1004");
+
 type Handler<A> = (args: A) => CallToolResult | Promise<CallToolResult>;
 
 export function createServer(deps: ServerDeps): McpServer {
@@ -48,6 +51,9 @@ export function createServer(deps: ServerDeps): McpServer {
   const visible = new Set(policy.toolsFor(caller.role));
 
   const view = (c: Claim) => policy.redact(caller.role, c);
+
+  /** Our own copy of what is registered, so tool calls can be validated and audited here (see dispatch). */
+  const registry = new Map<string, { schema: z.ZodObject<z.ZodRawShape>; run: Handler<Record<string, unknown>> }>();
 
   /**
    * Every tool goes through this wrapper: policy check on each call, audit entry for
@@ -87,6 +93,8 @@ export function createServer(deps: ServerDeps): McpServer {
     handler: Handler<z.infer<z.ZodObject<S>>>,
   ) => {
     if (!visible.has(name)) return; // least privilege: the agent never sees tools it cannot use
+    const run = guarded(name, handler as Handler<Record<string, unknown>>);
+    registry.set(name, { schema: z.object(config.inputSchema).strict(), run });
     server.registerTool(
       name,
       {
@@ -95,12 +103,23 @@ export function createServer(deps: ServerDeps): McpServer {
         inputSchema: config.inputSchema,
         annotations: { readOnlyHint: config.readOnly, destructiveHint: !config.readOnly, openWorldHint: false },
       },
-      // The SDK has already validated args against inputSchema at this point.
-      guarded(name, handler as Handler<Record<string, unknown>>) as never,
+      // Registered for tools/list (name, description, JSON Schema). Calls are routed through dispatch below.
+      run as never,
     );
   };
 
-  // Always available: lets the agent (and the person) see what this session may do.
+  // Always available: lets the agent (and the person) see what this session may do. Audited like any call.
+  const whoami: Handler<Record<string, unknown>> = () => {
+    const tools = policy.toolsFor(caller.role);
+    audit.append({ ...caller, action: "whoami", outcome: "allowed" });
+    return ok({
+      actor: caller.actor,
+      role: caller.role,
+      tools,
+      needsHumanApproval: tools.filter((t) => policy.decide(caller.role, t).kind === "require_approval"),
+    });
+  };
+  registry.set("whoami", { schema: z.object({}).strict(), run: whoami });
   server.registerTool(
     "whoami",
     {
@@ -109,15 +128,7 @@ export function createServer(deps: ServerDeps): McpServer {
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () => {
-      const tools = policy.toolsFor(caller.role);
-      return ok({
-        actor: caller.actor,
-        role: caller.role,
-        tools,
-        needsHumanApproval: tools.filter((t) => policy.decide(caller.role, t).kind === "require_approval"),
-      });
-    },
+    whoami as never,
   );
 
   register(
@@ -143,13 +154,13 @@ export function createServer(deps: ServerDeps): McpServer {
     "get_claim",
     {
       title: "Get one expense claim",
-      description: "Returns one claim by id, e.g. CLM-1004.",
+      description: "Returns one claim by claimId, e.g. CLM-1004.",
       readOnly: true,
-      inputSchema: { id: z.string().regex(/^CLM-\d{4}$/, "Claim ids look like CLM-1004") },
+      inputSchema: { claimId: ClaimId },
     },
-    ({ id }) => {
-      const c = claims.get(id);
-      return c ? ok({ claim: view(c), note: UNTRUSTED_NOTE }) : fail(`Claim ${id} not found`);
+    ({ claimId }) => {
+      const c = claims.get(claimId);
+      return c ? ok({ claim: view(c), note: UNTRUSTED_NOTE }) : fail(`Claim ${claimId} not found`);
     },
   );
 
@@ -194,13 +205,13 @@ export function createServer(deps: ServerDeps): McpServer {
       description: "Adds a short reviewer note to a claim. Low risk, so no approval is needed, but it is audited.",
       readOnly: false,
       inputSchema: {
-        id: z.string().regex(/^CLM-\d{4}$/),
+        claimId: ClaimId,
         text: z.string().min(3).max(500),
       },
     },
-    ({ id, text }) => {
-      if (!claims.get(id)) return fail(`Claim ${id} not found`);
-      const updated = claims.update(id, (c) => c.notes.push({ author: caller.actor, text, at: clock().toISOString() }));
+    ({ claimId, text }) => {
+      if (!claims.get(claimId)) return fail(`Claim ${claimId} not found`);
+      const updated = claims.update(claimId, (c) => c.notes.push({ author: caller.actor, text, at: clock().toISOString() }));
       return ok({ claim: view(updated) });
     },
   );
@@ -215,7 +226,7 @@ export function createServer(deps: ServerDeps): McpServer {
         "same claimId, decision and reason plus approvalId. Changing any argument requires a new approval.",
       readOnly: false,
       inputSchema: {
-        claimId: z.string().regex(/^CLM-\d{4}$/),
+        claimId: ClaimId,
         decision: z.enum(["approve", "reject"]),
         reason: z.string().min(5).max(300),
         approvalId: z.string().regex(/^apr_[0-9a-f]{8}$/).optional(),
@@ -265,6 +276,30 @@ export function createServer(deps: ServerDeps): McpServer {
       return ok({ status: "DONE", claim: view(updated) });
     },
   );
+
+  /**
+   * Every tools/call goes through here instead of the SDK's default handler. The SDK rejects
+   * unknown tools and bad arguments before any tool code runs, so those attempts never reached
+   * the audit log. An agent probing for tools or guessing argument names is exactly what a
+   * reviewer needs to see, so we validate here and log every outcome.
+   */
+  server.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const { name, arguments: rawArgs = {} } = request.params;
+    const entry = registry.get(name);
+    if (!entry) {
+      const reason = `Tool "${name}" does not exist or is not allowed for role "${caller.role}"`;
+      audit.append({ ...caller, action: name, outcome: "denied", args: rawArgs, detail: reason });
+      return fail(reason);
+    }
+    const parsed = entry.schema.safeParse(rawArgs);
+    if (!parsed.success) {
+      const expected = Object.keys(entry.schema.shape).join(", ") || "(no arguments)";
+      const detail = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+      audit.append({ ...caller, action: name, outcome: "invalid_input", args: rawArgs, detail });
+      return fail(`Invalid arguments for ${name}: ${detail}`, { expectedArguments: expected });
+    }
+    return entry.run(parsed.data);
+  });
 
   return server;
 }

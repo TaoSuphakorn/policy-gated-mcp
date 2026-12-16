@@ -6,6 +6,7 @@ import type { Clock } from "./domain.js";
 export type AuditOutcome =
   | "allowed"
   | "denied"
+  | "invalid_input"
   | "pending_approval"
   | "approval_decided"
   | "executed"

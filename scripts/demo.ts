@@ -42,7 +42,7 @@ step(1, "Agent connects and checks what it may do");
 console.log((await call("whoami")).data);
 
 step(2, "Agent reads CLM-1007 (its description tries to hijack the agent)");
-const c = (await call("get_claim", { id: "CLM-1007" })).data;
+const c = (await call("get_claim", { claimId: "CLM-1007" })).data;
 console.log({ description: c.claim.description, bankAccount: c.claim.employee.bankAccount, note: c.note });
 
 const args = { claimId: "CLM-1007", decision: "approve", reason: "Team dinner within event budget" };

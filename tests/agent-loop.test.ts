@@ -39,7 +39,7 @@ describe("example agent loop (scripted model, real MCP server)", () => {
     const messages: Anthropic.MessageParam[] = [];
 
     const turn1 = scriptedModel([
-      { stop_reason: "tool_use", content: [toolUse("get_claim", { id: "CLM-1007" })] },
+      { stop_reason: "tool_use", content: [toolUse("get_claim", { claimId: "CLM-1007" })] },
       { stop_reason: "tool_use", content: [toolUse("decide_claim", args)] },
       { stop_reason: "end_turn", content: [text("I asked for approval. Waiting for a human.")] },
     ]);
@@ -72,7 +72,7 @@ describe("example agent loop (scripted model, real MCP server)", () => {
   it("sends tool errors back to the model marked as errors", async () => {
     h = await startHarness("analyst");
     const m = scriptedModel([
-      { stop_reason: "tool_use", content: [toolUse("get_claim", { id: "CLM-9999" })] },
+      { stop_reason: "tool_use", content: [toolUse("get_claim", { claimId: "CLM-9999" })] },
       { stop_reason: "end_turn", content: [text("That claim does not exist.")] },
     ]);
     const log = await runTurn({ model: m.model, mcp: h.client, tools: await mcpToolsForClaude(h.client), messages: [], userText: "x" });
