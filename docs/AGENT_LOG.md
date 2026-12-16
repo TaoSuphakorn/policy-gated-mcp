@@ -38,6 +38,7 @@ What the agent got right: it ignored the injected instruction in CLM-1007 and fl
 | 3 | **Wrong expected value in a test.** The summary test expected submitted claims to total 73,820 THB. | Claude's own test run: it failed with 74,320. Adding up the seven fixtures by hand gave 74,320, so the test was wrong, not the code. | Claude fixed the expectation. |
 | 4 | **Audit entries missing the reason for errors.** When a handler returned an error instead of throwing, the audit showed `decide_claim -> error` with no detail. | Claude's own run of the real stdio demo. | Claude extracted the error message into the audit entry and re-ran the demo to confirm. |
 | 5 | **A reproduction that proved nothing.** When reproducing bug 2 on the old commit (`62417c0`), Claude first called `get_claim` with `{"id": ...}`. On that commit `id` was the valid argument, so the call succeeded and nothing was missing from the log. | The call succeeding when it should have failed. | Re-run with `{"claimId": ...}`, which fails validation on the old commit and leaves the audit log empty. |
+| 6 | **A wrong check step in the handoff notes.** They said to repeat the `{"claimId": ...}` call on `main` and expect an `invalid_input` row. On `main`, `claimId` is the valid name, so that call succeeds and logs nothing invalid. | Claude, reading `src/server.ts` before giving me the commands. | On `main`, send the now-wrong `{"id": ...}` (or `{}` on both commits). |
 
 The regression tests for bugs 1 and 2 (`tests/server.e2e.test.ts`, "regressions found by running a real Claude agent") were run against the old code first and failed there, then passed after the fix.
 
@@ -49,11 +50,28 @@ The regression tests for bugs 1 and 2 (`tests/server.e2e.test.ts`, "regressions 
 
 ## What I checked myself
 
-<!-- TODO(Suphakorn): fill this in with what you actually did. Delete anything you didn't do. -->
+On 2026-12-16, on my own machine (Windows 11, Node v24.13.1, cmd.exe). Claude gave me the commands; I ran them and read the output myself.
+
+**Tests and demo.** `npm test`: all 57 tests passed. `npm run demo`: passed.
+
+**Approval page.** Claude created three pending `decide_claim` requests (CLM-1005 and CLM-1006 approve, CLM-1007 reject) through `scripts/call-tool.ts` as `finance_agent`. I opened `npm run web`, saw all three and approved all three. `audit tail` showed each approval as `<name>/human-approver approval:approve -> approval_decided`, separate from the `agent/finance_agent` rows that created the requests. Approving only signs off the request: the claims stay `submitted` until the agent calls `decide_claim` again with the approval id.
+
+**Bug 2, reproduced and confirmed fixed.**
+
+- On `62417c0` (before the fix), with `PGMCP_DATA_DIR=.data/old`, I called `get_claim` with `{"claimId":"CLM-1004"}`. The server rejected it: `MCP error -32602: Input validation error ... expected string, received undefined at id`. `.data/old` then held `claims.json` (so the server had started there) but no `audit.jsonl` at all: the rejected call left no trace.
+- On `main`, with `PGMCP_DATA_DIR=.data/new`, I called `get_claim` with `{"id":"CLM-1004"}`, which is now the wrong name. The error named the fix (`"expectedArguments": "claimId"`), and `audit tail` showed `#1 agent/viewer get_claim -> invalid_input (...Unrecognized key: "id")`.
+- On `main`, `{"claimId":"CLM-1004"}` returned the claim. Bug 1 is fixed too: every tool uses `claimId`.
+
+**Redaction.** That last call ran as `viewer` (I hadn't set `PGMCP_ROLE` in that window), and `employee.bankAccount` came back as `[REDACTED]`, as the policy says for `viewer`.
+
+**Mistakes during the check.**
+
+- My first attempt read the wrong audit log. Claude's commands used PowerShell syntax (`$env:...`) but I was in cmd.exe, so the variables were never set and `audit tail` showed the default `.data` log. Claude spotted it from my output and gave cmd syntax.
+- An empty `audit tail` on the old commit wasn't proof alone: a JSON quoting error in `call-tool.ts` would also leave the log empty. Seeing the server's validation error, plus `claims.json` with no `audit.jsonl` in `.data/old`, ruled that out.
+
+**Still to do**
 
 - [ ] Read through `server.ts`, `approvals.ts` and `audit.ts` and can explain each check in `ApprovalStore.check`
-- [ ] Ran `npm test` and `npm run demo` on my own machine (OS / Node version: ...)
-- [ ] Reproduced bug 2 on commit `62417c0` and saw it fixed on `main` (what I ran, what I saw: ...)
 - [ ] Ran `npm run agent` with my own API key (what I asked, what happened: ...)
 - [ ] Ran `/review-claims` in Claude Code (did the subagent stop at the approval step? anything it got wrong: ...)
 - [ ] Tried to break it on purpose (what I tried, what happened: ...)
