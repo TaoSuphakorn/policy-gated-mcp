@@ -4,7 +4,7 @@
  * runs this CLI to approve or reject it, and to check the audit log.
  */
 import { parseArgs } from "node:util";
-import { ApprovalError } from "./approvals.js";
+import { DecisionRefused, decideApproval } from "./decisions.js";
 import { buildDeps, ensureSeeded, loadFixtureClaims, settingsFromEnv } from "./config.js";
 
 const USAGE = `Usage:
@@ -66,30 +66,12 @@ function main(argv: string[]): number {
     case "approve":
     case "reject": {
       if (!arg || !values.by) return out(`"${cmd}" needs an id and --by <name>\n\n${USAGE}`), 1;
-      const req = deps.approvals.get(arg);
-      if (!req) return out(`Not found: ${arg}`), 1;
-      // Early, friendly version of the conflict-of-interest rule the server enforces at execution time.
-      const claimId = typeof req.args.claimId === "string" ? req.args.claimId : undefined;
-      const claim = claimId ? deps.claims.get(claimId) : undefined;
-      const by = values.by.toLowerCase();
-      if (cmd === "approve" && claim && (by === claim.employee.id.toLowerCase() || by === claim.employee.name.toLowerCase())) {
-        out(`Refused: ${values.by} cannot approve an action on their own claim (${claim.id}).`);
-        return 1;
-      }
       try {
-        const decided = deps.approvals.decide(arg, cmd === "approve" ? "approved" : "rejected", values.by, values.note);
-        deps.audit.append({
-          actor: values.by,
-          role: "human-approver",
-          action: `approval:${cmd}`,
-          outcome: "approval_decided",
-          args: { approvalId: decided.id, tool: decided.tool, ...decided.args },
-          ...(values.note ? { detail: values.note } : {}),
-        });
+        const decided = decideApproval(deps, arg, cmd, values.by, values.note, "cli");
         out(`${decided.id} ${decided.status} by ${decided.decidedBy}. Tell the agent it can continue.`);
         return 0;
       } catch (err) {
-        if (err instanceof ApprovalError) return out(`Refused (${err.code}): ${err.message}`), 1;
+        if (err instanceof DecisionRefused) return out(`Refused (${err.code}): ${err.message}`), 1;
         throw err;
       }
     }
