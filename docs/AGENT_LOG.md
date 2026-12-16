@@ -62,19 +62,32 @@ On 2026-12-16, on my own machine (Windows 11, Node v24.13.1, cmd.exe). Claude ga
 - On `main`, with `PGMCP_DATA_DIR=.data/new`, I called `get_claim` with `{"id":"CLM-1004"}`, which is now the wrong name. The error named the fix (`"expectedArguments": "claimId"`), and `audit tail` showed `#1 agent/viewer get_claim -> invalid_input (...Unrecognized key: "id")`.
 - On `main`, `{"claimId":"CLM-1004"}` returned the claim. Bug 1 is fixed too: every tool uses `claimId`.
 
-**Redaction.** That last call ran as `viewer` (I hadn't set `PGMCP_ROLE` in that window), and `employee.bankAccount` came back as `[REDACTED]`, as the policy says for `viewer`.
+**Redaction.** That last call ran as `viewer` (I hadn't set `PGMCP_ROLE` in that window), and `employee.bankAccount` came back as `[REDACTED]`, as the policy says for `viewer`. Later, as `finance_agent`, the same field came back as `****7890` (last 4 digits only).
+
+**Trying to break the approval step.** Claude suggested the attacks and gave the commands; I ran them against the default `.data`, using the three approvals I had signed off on the page. Audit row numbers are from `audit tail`.
+
+| What I tried | What happened | Which check stopped it |
+|---|---|---|
+| Use `apr_24185e2e` (CLM-1005) once, as intended | `executed (approved by Su)` (#8) | None: this is the normal path |
+| Call `decide_claim` as `viewer` | Refused, logged as `denied` with the reason (#9) | Policy: the tool isn't visible to `viewer` |
+| Replay the same call with the same approval id | `error (Claim CLM-1005 is already approved; nothing to decide)` (#10) | The claim status check in `src/server.ts`. The single-use check wasn't reached |
+| Reset CLM-1005 to `submitted` directly in `.data/claims.json` (with a `node -e` one-liner Claude gave me), then replay | `error (Approval apr_24185e2e has already been used)` (#12). CLM-1005 stayed `submitted` | Single use in `ApprovalStore.check`: the approval was `consumed` at the first use |
+| Send `apr_fc316bf5` (CLM-1006) with one character added to `reason` | `Arguments differ from what was approved ...`, `code: "args_changed"`. CLM-1006 stayed `submitted`, the approval stayed unused | The argument hash in `ApprovalStore.check` |
+| Send the same approval with the original `reason` | `DONE`, `decidedBy: "agent (approved by kop)"` | None: a rejected attempt didn't burn the valid approval |
+
+What this does not cover: the reset was a direct edit of `claims.json`, and nothing detects that. The hash chain protects `audit.jsonl` only. After the reset, CLM-1005 reads `submitted` but still carries `decidedBy: "agent (approved by Su)"`; only the audit log (#8, `executed`) shows that it was already decided.
 
 **Mistakes during the check.**
 
 - My first attempt read the wrong audit log. Claude's commands used PowerShell syntax (`$env:...`) but I was in cmd.exe, so the variables were never set and `audit tail` showed the default `.data` log. Claude spotted it from my output and gave cmd syntax.
 - An empty `audit tail` on the old commit wasn't proof alone: a JSON quoting error in `call-tool.ts` would also leave the log empty. Seeing the server's validation error, plus `claims.json` with no `audit.jsonl` in `.data/old`, ruled that out.
+- My first reset of CLM-1005 didn't take effect, so that replay (#11) was stopped by the claim status check again, not by the single-use check. Claude noticed from the file's modified time, which hadn't changed since #8. I redid the reset with `node -e` and checked it with `findstr` before replaying (#12).
 
 **Still to do**
 
 - [ ] Read through `server.ts`, `approvals.ts` and `audit.ts` and can explain each check in `ApprovalStore.check`
 - [ ] Ran `npm run agent` with my own API key (what I asked, what happened: ...)
 - [ ] Ran `/review-claims` in Claude Code (did the subagent stop at the approval step? anything it got wrong: ...)
-- [ ] Tried to break it on purpose (what I tried, what happened: ...)
 - [ ] Found and fixed something myself (what, how I noticed, the commit: ...)
 
 ## How long it took
